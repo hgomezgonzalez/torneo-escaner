@@ -50,11 +50,14 @@ a.b,button.b{flex:1;display:flex;align-items:center;justify-content:center;min-h
 <script>
 "use strict";
 // Lector en vivo para la app de comida del Torneo Familiar. Solo abre links de la app (no sirve para redirigir a otro sitio).
+// Link fijo de la app (no se acepta otro por la URL: así nadie puede usar este lector para mandar a otra página).
+// Si algún día la app se publica con otro link (clasp deploy SIN -i), hay que cambiarlo aquí y volver a publicar este lector:
+// la prueba «lector en vivo» de tests/pedido-comida.test.js falla mientras no coincida con pedido-comida/.url.
 const APP = "https://script.google.com/macros/s/AKfycbxLmZOQZi-l8LR9REsUxKVppSFdmT0spfqjULwG42HhE7LdXRBUPyqAP4CQGTTASsHTgQ/exec";
 const $ = id => document.getElementById(id);
 const VOLVER = APP + "?p=canje";
 $("volver").href = VOLVER; $("av-volver").href = VOLVER;
-let stream = null, listo = false, det = null;
+let stream = null, listo = false, det = null, vuelta = 0; // «vuelta»: solo corre el ciclo de lectura más reciente
 const cv = document.createElement("canvas"), cx = cv.getContext("2d", { willReadFrequently: true });
 
 function aviso(ico, t, p) { $("av-ico").textContent = ico; $("av-t").textContent = t; $("av-p").textContent = p; $("aviso").hidden = false; }
@@ -78,8 +81,8 @@ function encontrado(txt) {
   location.href = url;
   return true;
 }
-async function cuadro() {
-  if (listo) return;
+async function cuadro(mia) {
+  if (listo || mia !== vuelta) return;
   const v = $("v");
   if (v.readyState >= 2 && v.videoWidth) {
     try {
@@ -95,10 +98,12 @@ async function cuadro() {
       }
     } catch (e) { /* cuadro malo: sigue */ }
   }
-  setTimeout(() => requestAnimationFrame(cuadro), det ? 120 : 60);
+  setTimeout(() => requestAnimationFrame(() => cuadro(mia)), det ? 120 : 60);
 }
 async function iniciar() {
   $("aviso").hidden = true; listo = false; document.body.classList.remove("ok");
+  const mia = ++vuelta;
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
     aviso("😕", "Este navegador no abre la cámara aquí", "Abre este lector en Chrome (Android) o Safari (iPhone). También puedes volver a la app y tomar una foto del QR.");
     return;
@@ -117,7 +122,7 @@ async function iniciar() {
   const pista = stream.getVideoTracks()[0];
   try { if (pista.getCapabilities && pista.getCapabilities().torch) $("luz").hidden = false; } catch (e) {}
   $("est").textContent = "Buscando el QR…";
-  cuadro();
+  cuadro(mia);
 }
 let luz = false;
 $("luz").addEventListener("click", async () => {

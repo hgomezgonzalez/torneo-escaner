@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#081230">
+<meta name="robots" content="noindex">
+<title>Leer QR · Torneo Familiar</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#000;color:#fff;font-family:Arial,Helvetica,sans-serif;overflow:hidden}
+video{position:fixed;inset:0;width:100%;height:100%;object-fit:cover}
+.top{position:fixed;top:0;left:0;right:0;padding:14px 16px calc(14px);padding-top:max(14px,env(safe-area-inset-top));background:linear-gradient(#081230ee,#08123000);text-align:center;z-index:2}
+.top h1{margin:0;font-size:22px}
+.top p{margin:4px 0 0;font-size:15px;color:#d9e1f5}
+.marco{position:fixed;left:50%;top:46%;width:min(72vw,72vh,340px);aspect-ratio:1;transform:translate(-50%,-50%);border-radius:22px;box-shadow:0 0 0 200vmax rgba(0,0,0,.45);z-index:1}
+.marco::before,.marco::after{content:"";position:absolute;inset:0;border-radius:22px;border:4px solid #ffd21f}
+.marco::after{border:0;height:3px;background:#ffd21f;top:50%;inset-inline:10px;border-radius:2px;animation:barre 1.6s ease-in-out infinite alternate;opacity:.8}
+@keyframes barre{from{top:8%}to{top:92%}}
+.ok .marco::before{border-color:#22c55e}
+.abajo{position:fixed;left:0;right:0;bottom:0;padding:16px;padding-bottom:max(16px,env(safe-area-inset-bottom));background:linear-gradient(#08123000,#081230f2 35%);z-index:2;display:flex;flex-direction:column;gap:10px}
+.estado{text-align:center;font-size:16px;min-height:1.3em;font-weight:bold}
+.fila{display:flex;gap:10px}
+a.b,button.b{flex:1;display:flex;align-items:center;justify-content:center;min-height:54px;border-radius:14px;border:0;font:bold 16px Arial,sans-serif;text-decoration:none;cursor:pointer;background:#1d2f63;color:#fff;text-align:center;padding:8px}
+.b.amar{background:#ffd21f;color:#1a1400}
+.aviso{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:28px;text-align:center;background:#081230;z-index:3;gap:12px}
+.aviso h2{margin:0;font-size:24px}.aviso p{margin:0;font-size:16px;line-height:1.45;color:#d9e1f5;max-width:420px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<video id="v" playsinline muted autoplay></video>
+<div class="marco" aria-hidden="true"></div>
+<div class="top"><h1>📷 Apunta al QR</h1><p>Lee solo: no tienes que tomar foto.</p></div>
+<div class="abajo">
+  <div class="estado" id="est" role="status">Abriendo la cámara…</div>
+  <div class="fila">
+    <a class="b" id="volver">← Volver</a>
+    <button class="b" id="luz" type="button" hidden>🔦 Linterna</button>
+  </div>
+</div>
+<div class="aviso" id="aviso" hidden>
+  <div style="font-size:52px" id="av-ico">📷</div>
+  <h2 id="av-t"></h2>
+  <p id="av-p"></p>
+  <button class="b amar" id="av-otra" type="button" style="flex:none;width:100%;max-width:420px">Intentar otra vez</button>
+  <a class="b" id="av-volver" style="flex:none;width:100%;max-width:420px">← Volver a la app</a>
+</div>
+<script src="jsQR.js"></script>
+<script>
+"use strict";
+// Lector en vivo para la app de comida del Torneo Familiar. Solo abre links de la app (no sirve para redirigir a otro sitio).
+const APP = "https://script.google.com/macros/s/AKfycbxLmZOQZi-l8LR9REsUxKVppSFdmT0spfqjULwG42HhE7LdXRBUPyqAP4CQGTTASsHTgQ/exec";
+const $ = id => document.getElementById(id);
+const VOLVER = APP + "?p=canje";
+$("volver").href = VOLVER; $("av-volver").href = VOLVER;
+let stream = null, listo = false, det = null;
+const cv = document.createElement("canvas"), cx = cv.getContext("2d", { willReadFrequently: true });
+
+function aviso(ico, t, p) { $("av-ico").textContent = ico; $("av-t").textContent = t; $("av-p").textContent = p; $("aviso").hidden = false; }
+function destino(txt) {
+  txt = String(txt || "").trim();
+  if (txt.indexOf(APP + "?") !== 0) return "";
+  const q = txt.slice(APP.length);
+  return /^\?(qr=F\d{3,6}-[A-Za-z0-9]{5,20}|p=canje&o=F\d{3,6}&s=[A-Za-z0-9]{5,20}|p=tickets&o=F\d{3,6}&s=[A-Za-z0-9]{5,20})$/.test(q) ? txt.replace("?p=tickets&", "?p=canje&") : "";
+}
+let ultimoMalo = 0;
+function encontrado(txt) {
+  const url = destino(txt);
+  if (!url) {
+    if (Date.now() - ultimoMalo > 2500) { ultimoMalo = Date.now(); $("est").textContent = "⚠️ Ese QR no es del torneo. Apunta al QR de la familia."; if (navigator.vibrate) navigator.vibrate([60, 60, 60]); }
+    return false;
+  }
+  listo = true; document.body.classList.add("ok");
+  $("est").textContent = "✓ QR leído. Abriendo el pedido…";
+  if (navigator.vibrate) navigator.vibrate(120);
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  location.href = url;
+  return true;
+}
+async function cuadro() {
+  if (listo) return;
+  const v = $("v");
+  if (v.readyState >= 2 && v.videoWidth) {
+    try {
+      if (det) {
+        const r = await det.detect(v);
+        for (const x of r) if (encontrado(x.rawValue)) return;
+      } else {
+        // centro del video, reducido: rápido y suficiente
+        const lado = Math.min(v.videoWidth, v.videoHeight) * 0.8, sx = (v.videoWidth - lado) / 2, sy = (v.videoHeight - lado) / 2, n = 560;
+        cv.width = n; cv.height = n; cx.drawImage(v, sx, sy, lado, lado, 0, 0, n, n);
+        const r = jsQR(cx.getImageData(0, 0, n, n).data, n, n, { inversionAttempts: "dontInvert" });
+        if (r && r.data && encontrado(r.data)) return;
+      }
+    } catch (e) { /* cuadro malo: sigue */ }
+  }
+  setTimeout(() => requestAnimationFrame(cuadro), det ? 120 : 60);
+}
+async function iniciar() {
+  $("aviso").hidden = true; listo = false; document.body.classList.remove("ok");
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    aviso("😕", "Este navegador no abre la cámara aquí", "Abre este lector en Chrome (Android) o Safari (iPhone). También puedes volver a la app y tomar una foto del QR.");
+    return;
+  }
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } } });
+  } catch (e) {
+    if (e && (e.name === "NotAllowedError" || e.name === "SecurityError"))
+      aviso("🔒", "Falta el permiso de cámara", "Toca el candado o los tres puntos junto a la dirección, entra a «Permisos» o «Configuración del sitio», permite la Cámara y toca «Intentar otra vez».");
+    else aviso("😕", "No se pudo abrir la cámara", "Cierra otras apps que estén usando la cámara y toca «Intentar otra vez». (" + (e && e.name || e) + ")");
+    return;
+  }
+  const v = $("v"); v.srcObject = stream;
+  try { await v.play(); } catch (e) { /* autoplay: igual sigue */ }
+  try { if ("BarcodeDetector" in window && (await BarcodeDetector.getSupportedFormats()).includes("qr_code")) det = new BarcodeDetector({ formats: ["qr_code"] }); } catch (e) { det = null; }
+  const pista = stream.getVideoTracks()[0];
+  try { if (pista.getCapabilities && pista.getCapabilities().torch) $("luz").hidden = false; } catch (e) {}
+  $("est").textContent = "Buscando el QR…";
+  cuadro();
+}
+let luz = false;
+$("luz").addEventListener("click", async () => {
+  try { luz = !luz; await stream.getVideoTracks()[0].applyConstraints({ advanced: [{ torch: luz }] }); $("luz").textContent = luz ? "🔦 Apagar" : "🔦 Linterna"; } catch (e) { $("luz").hidden = true; }
+});
+$("av-otra").addEventListener("click", iniciar);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && !listo && (!stream || !stream.active)) iniciar(); });
+iniciar();
+</script>
+</body>
+</html>
